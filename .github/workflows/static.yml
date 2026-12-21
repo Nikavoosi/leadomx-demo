@@ -42,12 +42,16 @@ jobs:
             await sharp('images/bag.webp').resize({width,withoutEnlargement:true}).webp({lossless:true,effort:6}).toFile('images/bag-'+width+'.webp')
           }
           const read = file => readFileSync(file,'utf8')
+          const icons=['orbit','ig','ava','spark','zap']
+          const dataURL=file=>'data:image/webp;base64,'+readFileSync(file).toString('base64')
+          const files=icons.map(k=>'images/'+k+'.webp')
+          writeFileSync('home-graphics-v23.js','applyHomeGraphics('+JSON.stringify(Object.fromEntries(files.map(k=>[k,dataURL(k)])))+')')
           let html = read('index.html')
           function replace(tag, value) {
             if (html.split(tag).length !== 2) throw Error('Unexpected page template: '+tag)
             html = html.replace(tag, () => value)
           }
-          const css = read('site.css')
+          const css = read('site.css').replace('images/flourish.webp',dataURL('images/flourish.webp'))
           if (/<\/style/i.test(css)) throw Error('Unsafe style boundary')
           const set = widths.map(w=>'images/bag-'+w+'.webp '+w+'w').concat('images/bag.webp 920w').join(', ')
           const sizes = '(max-width:565px) 46vw, (max-width:780px) 205px, (max-width:1140px) 22.4vw, min(21vw, 288px)'
@@ -55,9 +59,14 @@ jobs:
             '<link rel="preload" href="fonts/1.woff2" as="font" type="font/woff2" crossorigin>',
             '<link rel="preload" href="fonts/2.woff2" as="font" type="font/woff2" crossorigin>',
             '<link rel="preload" href="images/brand.webp" as="image">',
-            '<script>if(!location.hash || location.hash==="#index"){',
+            '<script>',
+            'let homeFiles={};',
+            'function homeImage(file){return homeFiles===null?\'data-graphic="\'+file+\'"\':\'src="\'+(homeFiles[file]||file)+\'"\'}',
+            'function applyHomeGraphics(files){homeFiles=files;for(const el of document.querySelectorAll("img[data-graphic]")){const file=el.dataset.graphic;el.src=files[file]||file;el.removeAttribute("data-graphic")}}',
+            'if(!location.hash || location.hash==="#index"){',
+            'const panel=document.createElement("link");panel.rel="preload";panel.as="image";panel.href="views/rule-current.jpg";panel.fetchPriority="high";document.head.append(panel);',
             'const hero=document.createElement("link");hero.rel="preload";hero.as="image";hero.imageSrcset="'+set+'";hero.imageSizes="'+sizes+'";document.head.append(hero);',
-            'for(const file of ["orbit","ig","ava","spark","zap","flourish","rule-current"]){const p=document.createElement("link");p.rel="preload";p.as="image";p.href=file==="rule-current"?"views/rule-current.jpg":"images/"+file+".webp";p.fetchPriority="low";document.head.append(p)}',
+            'homeFiles=null;const art=document.createElement("script");art.async=true;art.src="home-graphics-v23.js";art.onerror=()=>applyHomeGraphics({});art.onload=()=>{if(!homeFiles)applyHomeGraphics({})};document.head.append(art);',
             '}</script>'
           ]
           replace('<link rel="stylesheet" href="site.css">', hints.join('\n')+'\n<style>'+css+'</style>')
@@ -67,6 +76,10 @@ jobs:
               const original='src="images/bag.webp"'
               if(!source.includes(original)) throw Error('Missing product image')
               source=source.replaceAll(original,original+' srcset="'+set+'" sizes="'+sizes+'"')
+              for(const icon of icons){
+                const file='images/'+icon+'.webp'
+                source=source.replaceAll('src="'+file+'"','${homeImage("'+file+'")}')
+              }
             }
             if (/<\/script|<!--/i.test(source)) throw Error('Unsafe script boundary in '+name)
             replace('<script src="'+name+'"></script>', '<script>'+source+'</script>')

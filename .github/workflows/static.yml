@@ -29,11 +29,18 @@ jobs:
           echo '65e6a63010e96c7cfd7a9024a300437f0a1cf5d2f6a90c45456fcd815e75c1f1  site.zip' | sha256sum --check
           unzip -q site.zip -d public
           test -s public/index.html && test -s public/app.js && test -s public/content.js && test -s public/site.css
-      - name: Package the first page with its original styles and scripts
+      - name: Build lossless image sizes and preload homepage assets
         working-directory: public
         run: |
+          npm install --prefix "$RUNNER_TEMP/resize" --ignore-scripts --no-save --no-fund --no-audit sharp@0.34.5
           node --input-type=module <<'JS'
           import {readFileSync,writeFileSync} from 'node:fs'
+          import {createRequire} from 'node:module'
+          const sharp = createRequire(process.env.RUNNER_TEMP+'/resize/build.cjs')('sharp')
+          const widths = [320,460,640]
+          for(const width of widths) {
+            await sharp('images/bag.webp').resize({width,withoutEnlargement:true}).webp({lossless:true,effort:6}).toFile('images/bag-'+width+'.webp')
+          }
           const read = file => readFileSync(file,'utf8')
           let html = read('index.html')
           function replace(tag, value) {
@@ -42,15 +49,25 @@ jobs:
           }
           const css = read('site.css')
           if (/<\/style/i.test(css)) throw Error('Unsafe style boundary')
+          const set = widths.map(w=>'images/bag-'+w+'.webp '+w+'w').concat('images/bag.webp 920w').join(', ')
+          const sizes = '(max-width:565px) 46vw, (max-width:780px) 205px, (max-width:1140px) 22.4vw, min(21vw, 288px)'
           const hints = [
             '<link rel="preload" href="fonts/1.woff2" as="font" type="font/woff2" crossorigin>',
             '<link rel="preload" href="fonts/2.woff2" as="font" type="font/woff2" crossorigin>',
             '<link rel="preload" href="images/brand.webp" as="image">',
-            '<script>if(!location.hash || location.hash==="#index"){const link=document.createElement("link");link.rel="preload";link.as="image";link.href="images/bag.webp";link.fetchPriority="low";document.head.append(link)}</script>'
+            '<script>if(!location.hash || location.hash==="#index"){',
+            'const hero=document.createElement("link");hero.rel="preload";hero.as="image";hero.imageSrcset="'+set+'";hero.imageSizes="'+sizes+'";document.head.append(hero);',
+            'for(const file of ["orbit","ig","ava","spark","zap","flourish","rule-current"]){const p=document.createElement("link");p.rel="preload";p.as="image";p.href=file==="rule-current"?"views/rule-current.jpg":"images/"+file+".webp";p.fetchPriority="low";document.head.append(p)}',
+            '}</script>'
           ]
           replace('<link rel="stylesheet" href="site.css">', hints.join('\n')+'\n<style>'+css+'</style>')
           for (const name of ['content.js','app.js']) {
-            const source = read(name)
+            let source = read(name)
+            if(name==='app.js'){
+              const original='src="images/bag.webp"'
+              if(!source.includes(original)) throw Error('Missing product image')
+              source=source.replaceAll(original,original+' srcset="'+set+'" sizes="'+sizes+'"')
+            }
             if (/<\/script|<!--/i.test(source)) throw Error('Unsafe script boundary in '+name)
             replace('<script src="'+name+'"></script>', '<script>'+source+'</script>')
           }

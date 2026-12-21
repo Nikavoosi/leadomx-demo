@@ -28,8 +28,8 @@ jobs:
           echo '65e6a63010e96c7cfd7a9024a300437f0a1cf5d2f6a90c45456fcd815e75c1f1  site.zip' | sha256sum --check
           unzip -q site.zip -d public
           test -s public/index.html && test -s public/app.js && test -s public/content.js && test -s public/site.css
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: public
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1

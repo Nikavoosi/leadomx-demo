@@ -57,7 +57,7 @@ jobs:
             '<link rel="preload" href="images/brand.webp" as="image">',
             '<script>if(!location.hash || location.hash==="#index"){',
             'const hero=document.createElement("link");hero.rel="preload";hero.as="image";hero.imageSrcset="'+set+'";hero.imageSizes="'+sizes+'";document.head.append(hero);',
-            'for(const file of ["orbit","ig","ava","spark","zap","flourish","rule-current"]){const p=document.createElement("link");p.rel="preload";p.as="image";p.href=file==="rule-current"?"views/rule-current.jpg":"images/"+file+".webp";p.fetchPriority="low";document.head.append(p)}',
+            'const panel=document.createElement("link");panel.rel="preload";panel.as="image";panel.href="views/rule-current.jpg";document.head.append(panel);',
             '}</script>'
           ]
           replace('<link rel="stylesheet" href="site.css">', hints.join('\n')+'\n<style>'+css+'</style>')
@@ -70,6 +70,11 @@ jobs:
             }
             if (/<\/script|<!--/i.test(source)) throw Error('Unsafe script boundary in '+name)
             replace('<script src="'+name+'"></script>', '<script>'+source+'</script>')
+          }
+          for(const icon of ['orbit','ig','ava','spark','zap','flourish']) {
+            const path = 'images/'+icon+'.webp'
+            if(!html.includes(path)) throw Error('Missing graphic: '+path)
+            html=html.replaceAll(path,'data:image/webp;base64,'+readFileSync(path).toString('base64'))
           }
           writeFileSync('index.html',html)
           JS

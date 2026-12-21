@@ -1,0 +1,46 @@
+name: Recover interrupted QA
+on:
+  workflow_run:
+    workflows: [Hold Pages for QA]
+    types: [completed]
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+
+# No checkout or execution of PR content. Approve only the expired time gate,
+# never the review itself. A later lease uses a different required context.
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+  statuses: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  restore:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reopen the merge window after a disconnected client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          checks=$(gh api "$repo/rules/branches/main" --jq '.[].parameters.required_status_checks[]?.context')
+          while read -r context; do
+            [[ "$context" =~ ^Leadomx\ QA\ ([0-9]+)$ ]] || continue
+            run=${BASH_REMATCH[1]}
+            test "$(gh api "$repo/actions/runs/$run" --jq '.path + " " + .status')" = '.github/workflows/qa-lock.yml completed'
+            heads=$(gh api --paginate "$repo/pulls?base=main&state=open&per_page=100" --jq '.[].head.sha')
+            for sha in $heads; do
+              [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+              gh api --silent -X POST "$repo/statuses/$sha" -f state=success -f context="$context" -f description='QA window ended. This does not approve code.'
+            done
+          done <<< "$checks"

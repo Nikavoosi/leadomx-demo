@@ -12,15 +12,21 @@ permissions:
 concurrency:
   group: pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       bundle: github-pages-${{ github.run_attempt }}
     steps:
+      - name: Reject a superseded dispatch or rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
       - uses: actions/checkout@v6
         with:
           persist-credentials: false

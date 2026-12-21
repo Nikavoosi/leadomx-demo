@@ -1,0 +1,51 @@
+name: Hold Pages for QA
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [full, speed, probe]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  lease:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    name: Reserve Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check revision
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+      - name: Confirm main protection
+        run: |
+          for i in {1..24}; do
+            if gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --jq '.[].parameters.required_status_checks[]?.context' | grep -Fxq "Leadomx QA $GITHUB_RUN_ID"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Client did not obtain a branch lock.' >&2
+          exit 1
+      - name: Hold until released
+        run: |
+          end=$((SECONDS + 1800))
+          while ((SECONDS < end)); do
+            # A failed read is never evidence of an unlock.
+            if rules=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --jq '.[].parameters.required_status_checks[]?.context'); then
+              if ! grep -Fxq "Leadomx QA $GITHUB_RUN_ID" <<< "$rules"; then
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo 'Lease expired. Reject the local review.' >&2
+          exit 1

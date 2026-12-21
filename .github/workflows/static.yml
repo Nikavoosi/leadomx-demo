@@ -28,6 +28,33 @@ jobs:
           echo '65e6a63010e96c7cfd7a9024a300437f0a1cf5d2f6a90c45456fcd815e75c1f1  site.zip' | sha256sum --check
           unzip -q site.zip -d public
           test -s public/index.html && test -s public/app.js && test -s public/content.js && test -s public/site.css
+      - name: Package the first page with its original styles and scripts
+        working-directory: public
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          const read = file => readFileSync(file,'utf8')
+          let html = read('index.html')
+          function replace(tag, value) {
+            if (html.split(tag).length !== 2) throw Error('Unexpected page template: '+tag)
+            html = html.replace(tag, () => value)
+          }
+          const css = read('site.css')
+          if (/<\/style/i.test(css)) throw Error('Unsafe style boundary')
+          const hints = [
+            '<link rel="preload" href="fonts/1.woff2" as="font" type="font/woff2" crossorigin>',
+            '<link rel="preload" href="fonts/2.woff2" as="font" type="font/woff2" crossorigin>',
+            '<link rel="preload" href="images/brand.webp" as="image">',
+            '<script>if(!location.hash || location.hash==="#index"){const link=document.createElement("link");link.rel="preload";link.as="image";link.href="images/bag.webp";link.fetchPriority="low";document.head.append(link)}</script>'
+          ]
+          replace('<link rel="stylesheet" href="site.css">', hints.join('\n')+'\n<style>'+css+'</style>')
+          for (const name of ['content.js','app.js']) {
+            const source = read(name)
+            if (/<\/script|<!--/i.test(source)) throw Error('Unsafe script boundary in '+name)
+            replace('<script src="'+name+'"></script>', '<script>'+source+'</script>')
+          }
+          writeFileSync('index.html',html)
+          JS
       - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: public

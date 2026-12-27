@@ -27,7 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: Check and extract the approved static files
@@ -35,14 +35,17 @@ jobs:
           echo '65e6a63010e96c7cfd7a9024a300437f0a1cf5d2f6a90c45456fcd815e75c1f1  site.zip' | sha256sum --check
           unzip -q site.zip -d public
           test -s public/index.html && test -s public/app.js && test -s public/content.js && test -s public/site.css
+      - name: Install locked Pages build dependencies
+        working-directory: .github/pages-build
+        run: npm ci --include=optional --ignore-scripts --no-fund --no-audit
       - name: Build lossless image sizes and preload homepage assets
         working-directory: public
         run: |
-          npm install --prefix "$RUNNER_TEMP/resize" --ignore-scripts --no-save --no-fund --no-audit sharp@0.34.5 subset-font@2.10.0 terser@5.51.4
           node --input-type=module <<'JS'
           import {readFileSync,writeFileSync} from 'node:fs'
           import {createRequire} from 'node:module'
-          const sharp = createRequire(process.env.RUNNER_TEMP+'/resize/build.cjs')('sharp')
+          const buildRequire = createRequire(process.env.GITHUB_WORKSPACE+'/.github/pages-build/package.json')
+          const sharp = buildRequire('sharp')
           const widths = [320,460,640]
           for(const width of widths) {
             await sharp('images/bag.webp').resize({width,withoutEnlargement:true}).webp({lossless:true,effort:6}).toFile('images/bag-'+width+'.webp')
@@ -52,7 +55,7 @@ jobs:
           function characters(read) {
             return [...new Set([...['index.html','site.css','app.js','content.js'].map(read).join('')])].sort()
           }
-          const subset=createRequire(process.env.RUNNER_TEMP+'/resize/build.cjs')('subset-font')
+          const subset=buildRequire('subset-font')
           const text=characters(read).join('')
           for(const n of [1,2]){
             const font=readFileSync('fonts/'+n+'.woff2')
@@ -61,7 +64,7 @@ jobs:
           const latin=' !().0123456789@L_abdegmoprstuvx«»'
           const original=readFileSync('fonts/2.woff2')
           writeFileSync('fonts/ui-2.woff2',await subset(original,latin,{targetFormat:'woff2'}))
-          const {minify_sync}=createRequire(process.env.RUNNER_TEMP+'/resize/build.cjs')('terser')
+          const {minify_sync}=buildRequire('terser')
           let html = read('index.html')
           function replace(tag, value) {
             if (html.split(tag).length !== 2) throw Error('Unexpected page template: '+tag)
@@ -108,7 +111,7 @@ jobs:
           }
           writeFileSync('index.html',html)
           JS
-      - uses: actions/upload-pages-artifact@v5.0.1
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           name: github-pages-${{ github.run_attempt }}
           path: public
@@ -121,6 +124,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5.0.1
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ needs.build.outputs.bundle }}

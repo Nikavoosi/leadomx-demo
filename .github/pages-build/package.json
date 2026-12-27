@@ -1,0 +1,9 @@
+{
+  "name": "leadomx-pages-build",
+  "private": true,
+  "dependencies": {
+    "sharp": "0.35.6",
+    "subset-font": "2.10.0",
+    "terser": "5.51.4"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "leadomx-qa",
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "^1.51.0",
+    "jsdom": "31.3.0",
+    "sharp": "0.35.6",
+    "subset-font": "2.10.0",
+    "terser": "5.51.4"
+  },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  }
+}

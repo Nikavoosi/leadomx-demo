@@ -1,4 +1,6 @@
 import {readFileSync,writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import subset from 'subset-font'
 import {minify_sync} from 'terser'
@@ -63,4 +65,24 @@ for (const name of ['content.js','app.js']) {
   if (/<\/script|<!--/i.test(source)) throw Error('Unsafe script boundary in '+name)
   replace('<script src="'+name+'"></script>', '<script>'+source+'</script>')
 }
-writeFileSync('index.html',html)
+
+// Keep the previous generated assets for browsers that still have the earlier page.
+// The active entry and all versioned files must match the reviewed Studio export
+// byte-for-byte, allowing only the Pages deployment prefix in text assets.
+const {prefix,files,origin}=JSON.parse(read(new URL('./studio.json',import.meta.url)))
+assert.match(prefix,/^studio-[a-f0-9]{8}$/)
+assert.equal(prefix,'studio-'+origin['index.html'].slice(0,8))
+assert.deepEqual(Object.keys(files).sort(),Object.keys(origin).sort())
+assert.ok(Object.keys(files).length>=31)
+const sha=b=>createHash('sha256').update(b).digest('hex')
+for(const [name,expected] of Object.entries(files)){
+  assert.match(name,/^(?:index\.html|(?:images|fonts|views|assets)\/[A-Za-z0-9_-]+\.[A-Za-z0-9]+)$/)
+  const data=readFileSync(prefix+'/'+name)
+  assert.equal(sha(data),expected,name)
+  const raw=/\.(?:js|css|html)$/.test(name)
+    ? data.toString('utf8').replaceAll('/leadomx-demo/'+prefix+'/', '/') : data
+  assert.equal(sha(raw),origin[name],'Unexpected changes to '+name)
+}
+const entry=read(prefix+'/index.html')
+assert.ok(entry.includes('id="root"') && entry.includes('/leadomx-demo/'+prefix+'/assets/'))
+writeFileSync('index.html',entry)

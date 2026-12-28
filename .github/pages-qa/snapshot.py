@@ -1,4 +1,5 @@
 """Back up the last successful deployment before allowing a new one."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -75,9 +76,23 @@ def snapshot(previous, candidate, directory, fetch=live):
         if 'site.zip.sha256' in repo.namelist():
             require(repo.read('site.zip.sha256').decode().split() == [checksum(raw), 'site.zip'],
                     'Unexpected previous site checksum')
+        marker = '.github/pages-build/studio.json'
+        studio = json.loads(repo.read(marker)) if marker in repo.namelist() else None
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         validate_archive(archive)
         files = {f.filename: archive.read(f) for f in archive.infolist() if not f.is_dir()}
+    if studio is not None:
+        prefix = studio['prefix']
+        require(re.fullmatch(r'studio-[a-f0-9]{8}', prefix), 'Unexpected Studio release')
+        def check_file(item):
+            path, expected = item
+            require(re.fullmatch(r'(?:index\.html|(?:assets|images|views|fonts)/[\w-]+\.\w+)', path),
+                    'Unexpected Studio file')
+            key = prefix + '/' + path
+            require(checksum(files[key]) == expected and files[key] == fetch(key),
+                    'Live Studio asset drift: ' + path)
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            list(workers.map(check_file, studio['files'].items()))
     # The static builder replaces the entry page and adds six generated assets.
     for name in ['site.css', 'app.js', 'content.js']:
         require(files[name] == fetch(name), 'Live source drift: ' + name)
@@ -87,6 +102,8 @@ def snapshot(previous, candidate, directory, fetch=live):
             require(data.startswith(b'wOF2'), 'Invalid font')
         elif name.endswith('.webp'):
             require(data[8:12] == b'WEBP', 'Invalid image')
+        elif studio is not None:
+            require(data == files[studio['prefix'] + '/index.html'], 'Live Studio entry mismatch')
         else:
             require(b'<main id="main"' in data and b'</html>' in data, 'Invalid live HTML')
         files[name] = data
